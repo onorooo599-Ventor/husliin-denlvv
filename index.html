@@ -633,7 +633,6 @@
     .listing-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .listing-image.scarf-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); aspect-ratio: 2; gap: 2px; }
     .scarf-photos img { min-width: 0; object-fit: cover; }
-    .scarf-order { align-self: flex-start; margin-top: .6rem; padding: .65rem 1rem; }
     .listing-copy { color: var(--text-secondary); line-height: 1.45; margin-bottom: .75rem; flex: 1; }
     .listing-price { color: var(--accent); font-size: 1.125rem; }
     .listing .submit-btn { min-height: 44px; margin-top: .55rem; padding-inline: .25rem; }
@@ -759,7 +758,12 @@
             <li>Хос бүрд 2 ширхэг Хүслийн дэнлүү бэлэглэнэ.</li>
           </ul>
           <strong class="listing-price">55,000₮ / хос</strong>
-          <a class="hero-cta scarf-order" href="https://ig.me/m/husliin_denluu" target="_blank" rel="noopener noreferrer">Instagram-аар захиалах ↗</a>
+          <p class="listing-copy">Хүргэлт үнэгүй.</p>
+          <label class="product-quantity" for="scarf-quantity">
+            Хосын тоо
+            <input id="scarf-quantity" type="number" inputmode="numeric" min="1" max="50" step="1" value="1" required aria-label="Хос ороолт — хосын тоо">
+          </label>
+          <button class="submit-btn" type="button" data-add="scarf">Сагслах</button>
         </article>
       </div>
       </section>
@@ -855,9 +859,10 @@ const endpoint = 'https://script.google.com/macros/s/AKfycbx-PblgdF35EZ3F299SFDU
 const byId = (id) => document.getElementById(id);
 const form = byId('orderForm');
 const checkout = byId('checkout');
-const cart = { lantern: 0 };
+const cart = { lantern: 0, scarf: 0 };
 const products = {
-  lantern: { name: 'Хүслийн дэнлүү', price: 9000 }
+  lantern: { name: 'Хүслийн дэнлүү', price: 9000 },
+  scarf: { name: 'Хос ороолт', price: 55000 }
 };
 const money = (amount) => amount.toLocaleString('en-US') + '₮';
 const lanternTiers = [
@@ -901,8 +906,8 @@ let noticeTimer;
 function renderCart() {
   const cartView = byId('cart');
   const count = byId('cart-count');
-  count.textContent = cart.lantern;
-  count.hidden = cart.lantern === 0;
+  count.textContent = cart.lantern + cart.scarf;
+  count.hidden = cart.lantern + cart.scarf === 0;
   const focused = document.activeElement.dataset?.cartControl;
   cartView.replaceChildren();
   const checkoutItems = byId('checkout-items');
@@ -916,7 +921,8 @@ function renderCart() {
     const price = unitPrice(key);
     const lineTotal = price * cart[key];
     subtotal += lineTotal;
-    const line = cart[key] + ' ш × ' + money(price) + ' = ' + money(lineTotal);
+    const unit = key === 'scarf' ? ' хос' : ' ш';
+    const line = cart[key] + unit + ' × ' + money(price) + ' = ' + money(lineTotal);
     const detail = document.createElement('small');
     detail.textContent = line;
     label.append(product.name, detail);
@@ -934,17 +940,25 @@ function renderCart() {
       button.setAttribute('aria-label', product.name + (change === 1 ? ' нэмэх' : ' хасах'));
       button.onclick = () => changeCart(key, change);
       quantity.append(button);
-      if (change === -1) quantity.append(' ' + cart[key] + ' ш ');
+      if (change === -1) quantity.append(' ' + cart[key] + unit + ' ');
     }
     row.append(label, quantity);
     cartView.append(row);
   }
-  const empty = !cart.lantern;
+  const empty = !cart.lantern && !cart.scarf;
   if (empty) cartView.textContent = 'Сагс хоосон байна.';
+  if (cart.scarf) {
+    const gift = document.createElement('p');
+    gift.textContent = 'Бэлэг · Хүслийн дэнлүү × ' + (2 * cart.scarf) + ' · 0₮';
+    cartView.append(gift);
+    const checkoutGift = document.createElement('li');
+    checkoutGift.textContent = gift.textContent;
+    checkoutItems.append(checkoutGift);
+  }
 
   const region = form.elements.region.value;
-  const delivery = cart.lantern >= 4 ? 0 : 7000;
-  const outside = region === 'province';
+  const delivery = cart.scarf || cart.lantern >= 4 ? 0 : 7000;
+  const outside = region === 'province' && !cart.scarf;
   const message = outside ? ' · Унааны төлбөр тусдаа' :
     (delivery ? ' · УБ хүргэлт ' + money(delivery) : ' · Хүргэлт үнэгүй');
   byId('totals').textContent = empty ? '' :
@@ -967,7 +981,7 @@ function changeCart(key, change) {
   cart[key] += change;
   byId('success').hidden = true;
   const notice = byId('cart-notice');
-  notice.textContent = products[key].name + ' · Сагсанд ' + cart[key] + ' ш';
+  notice.textContent = products[key].name + ' · Сагсанд ' + cart[key] + (key === 'scarf' ? ' хос' : ' ш');
   notice.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { notice.hidden = true; }, 2400);
@@ -1006,12 +1020,13 @@ function updateRegion() {
 form.querySelectorAll('[name=region]').forEach((input) => input.addEventListener('change', updateRegion));
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (pending || !cart.lantern) return;
+  if (pending || (!cart.lantern && !cart.scarf)) return;
   const payload = new URLSearchParams(new FormData(form));
   if (payload.get('website')) return;
   payload.set('schema', 'cart-v1');
   payload.set('lantern', cart.lantern);
-  payload.set('warmer', 0);
+  // The existing Apps Script stores this quantity in the former hand-warmer column.
+  payload.set('warmer', cart.scarf);
   const signature = payload.toString();
   if (signature !== lastPayload) requestKey = crypto.randomUUID();
   lastPayload = signature;
@@ -1041,7 +1056,7 @@ form.addEventListener('submit', async (event) => {
     success.hidden = false;
     form.hidden = true;
     form.reset();
-    cart.lantern = 0;
+    cart.lantern = cart.scarf = 0;
     lastPayload = '';
     byId('cart-notice').hidden = true;
     updateRegion();
